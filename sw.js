@@ -1,53 +1,55 @@
-/* EDU-ON service worker — offline cache */
-var V = 'eduon-v1.5.4';
-var ASSETS = [
-  './',
-  './index.html',
-  './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png',
-  './maskable-192.png',
-  './maskable-512.png',
-  './apple-touch-icon-180.png',
-  './favicon-32.png'
-];
+/* يقين — service worker (app shell) */
+const CACHE = 'yaqeen-1.0.4-1';
+const SHELL = ['./', './index.html', './manifest.json',
+  './icon-192.png', './icon-512.png'];
 
-/* each file is cached on its own: one missing file cannot stop the worker from installing */
-self.addEventListener('install', function(e){
+self.addEventListener('install', function (e) {
   e.waitUntil(
-    caches.open(V).then(function(c){
-      return Promise.all(ASSETS.map(function(url){
-        return c.add(new Request(url, { cache: 'reload' })).catch(function(){ return null; });
-      }));
-    }).then(function(){ return self.skipWaiting(); })
+    caches.open(CACHE)
+      .then(function (c) { return c.addAll(SHELL); })
+      .catch(function () {})
+      .then(function () { return self.skipWaiting(); })
   );
 });
 
-self.addEventListener('activate', function(e){
-  e.waitUntil(caches.keys().then(function(keys){
-    return Promise.all(keys.filter(function(k){ return k !== V; }).map(function(k){ return caches.delete(k); }));
-  }).then(function(){ return self.clients.claim(); }));
+self.addEventListener('activate', function (e) {
+  e.waitUntil(
+    caches.keys()
+      .then(function (keys) {
+        return Promise.all(keys.filter(function (k) { return k !== CACHE; })
+          .map(function (k) { return caches.delete(k); }));
+      })
+      .then(function () { return self.clients.claim(); })
+  );
 });
 
-self.addEventListener('fetch', function(e){
-  var req = e.request;
+self.addEventListener('fetch', function (e) {
+  const req = e.request;
   if (req.method !== 'GET') return;
-  var url;
-  try { url = new URL(req.url); } catch(err){ return; }
+  const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith('/sw.js') || url.pathname.endsWith('/manifest.json')) return;
+
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req).then(function (res) {
+        const copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put('./index.html', copy); });
+        return res;
+      }).catch(function () {
+        return caches.match('./index.html').then(function (m) { return m || caches.match('./'); });
+      })
+    );
+    return;
+  }
 
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(function(hit){
+    caches.match(req).then(function (hit) {
       if (hit) return hit;
-      return fetch(req).then(function(res){
-        if (res && res.ok && res.type === 'basic'){
-          var copy = res.clone();
-          caches.open(V).then(function(c){ c.put(req, copy); });
-        }
+      return fetch(req).then(function (res) {
+        const copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(req, copy); });
         return res;
-      }).catch(function(){
-        if (req.mode === 'navigate') return caches.match('./index.html');
-        return Response.error();
       });
     })
   );
